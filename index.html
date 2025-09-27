@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>7×6 Sets Generator — 1..42</title>
+
+  <!-- Tailwind CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .glass {
+      background: rgba(255,255,255,0.03);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(255,255,255,0.04);
+    }
+    .num-pill {
+      min-width: 38px;
+      height: 38px;
+      display: inline-grid;
+      place-items: center;
+      border-radius: 10px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body class="bg-gray-950 text-slate-100 antialiased">
+  <main class="min-h-screen p-6 md:p-10 max-w-6xl mx-auto">
+    <header class="flex items-center justify-between gap-4 mb-6">
+      <div>
+        <h1 class="text-2xl md:text-3xl font-semibold">7 × 6 Sets Generator (1–42)</h1>
+        <p class="text-sm text-slate-400 mt-1">Each generation uses every number 1–42 exactly once across the 7 sets.</p>
+      </div>
+      <div class="text-right">
+        <button id="exportAllBtn" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg glass hover:scale-[1.01] transition">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-sky-400" viewBox="0 0 20 20" fill="currentColor"><path d="M3 7a1 1 0 011-1h3V4a1 1 0 112 0v2h2V4a1 1 0 112 0v2h3a1 1 0 110 2h-3v2h3a1 1 0 110 2h-3v2a1 1 0 11-2 0v-2H9v2a1 1 0 11-2 0v-2H4a1 1 0 01-1-1V7z"/></svg>
+          Export All to CSV
+        </button>
+      </div>
+    </header>
+
+    <section class="grid md:grid-cols-2 gap-6 mb-8">
+      <!-- Controls -->
+      <div class="glass p-5 rounded-2xl">
+        <h2 class="text-lg font-medium mb-3">Generate Tables</h2>
+        <label class="text-sm text-slate-400">How many tables (generations)?</label>
+        <div class="mt-3 flex items-center gap-4">
+          <input id="countRange" type="range" min="1" max="10" value="1" class="w-full" />
+          <div class="w-14 text-right text-sm font-medium" id="countDisplay">1</div>
+        </div>
+        <p class="text-xs text-slate-400 mt-2">Each table contains 7 sets × 6 numbers; each generation uses numbers 1–42 exactly once.</p>
+        <div class="mt-5 flex gap-3">
+          <button id="generateBtn" class="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-600 transition shadow-md">Generate</button>
+          <button id="clearBtn" class="px-4 py-2 rounded-lg glass">Clear All</button>
+        </div>
+      </div>
+
+      <!-- User input -->
+      <div class="glass p-5 rounded-2xl">
+        <h2 class="text-lg font-medium mb-3">Manual Rows (optional)</h2>
+        <p class="text-sm text-slate-400 mb-2">Enter up to <strong>7 rows</strong>. Each row must have <strong>6 unique numbers</strong> (1–42), comma-separated. Numbers must not repeat across rows.</p>
+        <textarea id="manualTextarea" rows="6" placeholder="e.g. 1,5,10,12,23,42" class="w-full bg-transparent border border-slate-800 rounded-lg p-3 text-sm placeholder:text-slate-500"></textarea>
+        <div class="mt-3 flex gap-3">
+          <button id="applyManualBtn" class="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 transition shadow-md">Create Table from Textarea</button>
+          <button id="validateBtn" class="px-4 py-2 rounded-lg glass">Validate Input</button>
+        </div>
+        <div id="manualErrors" class="mt-3 text-sm text-rose-400"></div>
+      </div>
+    </section>
+
+    <section id="tablesArea" class="space-y-6"></section>
+  </main>
+
+  <script>
+    // Helpers
+    function shuffleArray(a) {
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+    function chunkArray(arr, size) {
+      const chunks = [];
+      for (let i = 0; i < arr.length; i += size) chunks.push(arr.slice(i, i + size));
+      return chunks;
+    }
+    function downloadBlob(text, filename) {
+      const blob = new Blob([text], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    const countRange = document.getElementById('countRange');
+    const countDisplay = document.getElementById('countDisplay');
+    const generateBtn = document.getElementById('generateBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const tablesArea = document.getElementById('tablesArea');
+    const exportAllBtn = document.getElementById('exportAllBtn');
+
+    const manualTextarea = document.getElementById('manualTextarea');
+    const applyManualBtn = document.getElementById('applyManualBtn');
+    const validateBtn = document.getElementById('validateBtn');
+    const manualErrors = document.getElementById('manualErrors');
+
+    countRange.addEventListener('input', () => {
+      countDisplay.textContent = countRange.value;
+    });
+
+    function validateManualInput(text) {
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
+      const errors = [];
+      if (lines.length > 7) errors.push('Maximum 7 rows allowed.');
+      const parsedRows = [];
+      const seen = new Set();
+      lines.forEach((line, idx) => {
+        const parts = line.split(',').map(p => p.trim()).filter(p => p !== '');
+        if (parts.length !== 6) {
+          errors.push(`Row ${idx+1}: must contain exactly 6 numbers.`);
+          return;
+        }
+        const nums = [];
+        for (let p of parts) {
+          if (!/^\d+$/.test(p)) { errors.push(`Row ${idx+1}: "${p}" is not valid.`); continue; }
+          const n = Number(p);
+          if (n < 1 || n > 42) { errors.push(`Row ${idx+1}: "${n}" out of range.`); continue; }
+          nums.push(n);
+        }
+        if (new Set(nums).size !== nums.length) errors.push(`Row ${idx+1}: has duplicates.`);
+        for (const n of nums) {
+          if (seen.has(n)) errors.push(`Row ${idx+1}: number ${n} repeated in multiple rows.`);
+          seen.add(n);
+        }
+        parsedRows.push(nums);
+      });
+      return { ok: errors.length === 0, errors, rows: parsedRows };
+    }
+
+    function createTableFromUserRows(userRows=[]) {
+      const pool = Array.from({length:42}, (_,i)=>i+1);
+      const used = new Set(userRows.flat());
+      const rows = userRows.map(r => [...r].sort((a,b)=>a-b));
+      const remaining = pool.filter(n => !used.has(n));
+      shuffleArray(remaining);
+      const chunks = chunkArray(remaining,6);
+      while (rows.length < 7) rows.push(chunks.shift().sort((a,b)=>a-b));
+      rows.sort((a,b)=>a[0]-b[0]);
+      return rows;
+    }
+
+    // --- Updated table renderer (vertical layout) ---
+    function renderTableBlock(rows, title='Generation') {
+      const genEl = document.createElement('div');
+      genEl.className = 'glass p-4 rounded-2xl';
+
+      const header = document.createElement('div');
+      header.className = 'flex items-center justify-between mb-3';
+      header.innerHTML = `<div><div class="text-sm text-slate-400">${title}</div>
+                          <div class="text-lg font-semibold mt-0.5">7 sets · 6 numbers</div></div>`;
+      const exportBtn = document.createElement('button');
+      exportBtn.className = 'px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 transition text-sm';
+      exportBtn.textContent = 'Export CSV';
+      header.appendChild(exportBtn);
+      genEl.appendChild(header);
+
+      const table = document.createElement('table');
+      table.className = 'w-full border-collapse text-center text-sm';
+      const thead = document.createElement('thead');
+      thead.innerHTML = `<tr class="text-slate-400">
+        <th class="px-2 py-2 text-left">Set</th>
+        <th class="px-2 py-2">#1</th><th class="px-2 py-2">#2</th>
+        <th class="px-2 py-2">#3</th><th class="px-2 py-2">#4</th>
+        <th class="px-2 py-2">#5</th><th class="px-2 py-2">#6</th></tr>`;
+      table.appendChild(thead);
+      const tbody = document.createElement('tbody');
+      rows.forEach((row,idx)=>{
+        const tr = document.createElement('tr');
+        tr.className = 'border-t border-slate-800';
+        tr.innerHTML = `<td class="px-2 py-2 text-left text-slate-400">Set ${idx+1}</td>` +
+          row.map(n=>`<td class="px-2 py-2"><div class="num-pill bg-slate-800">${String(n).padStart(2,' ')}</div></td>`).join('');
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      genEl.appendChild(table);
+
+      exportBtn.addEventListener('click', ()=>{
+        const csv = rows.map(r=>r.join(',')).join('\n');
+        downloadBlob(csv, `${title.replace(/\s+/g,'_').toLowerCase()}.csv`);
+      });
+      return genEl;
+    }
+
+    // Generate N tables
+    function generateNTables(n) {
+      for (let i=0;i<n;i++) {
+        const pool = Array.from({length:42},(_,i)=>i+1);
+        shuffleArray(pool);
+        const rows = chunkArray(pool,6).slice(0,7).map(r=>r.sort((a,b)=>a-b));
+        rows.sort((a,b)=>a[0]-b[0]);
+        const block = renderTableBlock(rows, `Generation ${tablesArea.children.length+1}`);
+        tablesArea.appendChild(block);
+      }
+    }
+
+    // Events
+    clearBtn.addEventListener('click', ()=>tablesArea.innerHTML='');
+    generateBtn.addEventListener('click', ()=>{
+      generateNTables(Number(countRange.value));
+    });
+    validateBtn.addEventListener('click', ()=>{
+      const res = validateManualInput(manualTextarea.value);
+      manualErrors.innerHTML = res.ok ? '<div class="text-emerald-300">Valid input.</div>'
+        : res.errors.map(e=>`<div>• ${e}</div>`).join('');
+    });
+    applyManualBtn.addEventListener('click', ()=>{
+      const res = validateManualInput(manualTextarea.value);
+      if (!res.ok) { manualErrors.innerHTML = res.errors.map(e=>`<div>• ${e}</div>`).join(''); return; }
+      const rows = createTableFromUserRows(res.rows);
+      const block = renderTableBlock(rows, `Manual Table ${tablesArea.children.length+1}`);
+      tablesArea.appendChild(block);
+      manualErrors.innerHTML = '<div class="text-emerald-300">Table created.</div>';
+      setTimeout(()=>manualErrors.innerHTML='',2000);
+    });
+    exportAllBtn.addEventListener('click', ()=>{
+      const blocks = Array.from(tablesArea.children);
+      if (!blocks.length) { alert('No tables to export.'); return; }
+      let combined = '';
+      blocks.forEach((block,idx)=>{
+        const title = block.querySelector('div.text-sm')?.textContent || `Table ${idx+1}`;
+        combined += title+'\n';
+        block.querySelectorAll('tbody tr').forEach(tr=>{
+          const nums = Array.from(tr.querySelectorAll('.num-pill')).map(td=>td.textContent.trim());
+          combined += nums.join(',')+'\n';
+        });
+        combined+='\n';
+      });
+      downloadBlob(combined,'all_generations.csv');
+    });
+  </script>
+</body>
+</html>
